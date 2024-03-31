@@ -40,8 +40,14 @@ func Cli(args []string, opts appkit.Options) error {
 	optVerbose := base.Flags.Bool("verbose", false, "Print verbose output")
 	base.Flags.BoolVar(optVerbose, "V", false, "Print verbose output")
 
-	optTSPipeWithCmd := base.Flags.Bool("ts-pipe-command", false, "Timestamp piped stdin when also running a command")
-	base.Flags.BoolVar(optTSPipeWithCmd, "t", false, "Timestamp piped stdin when also running a command")
+	optNoStamp := base.Flags.Bool("no-stamp", false, "No timestamp")
+	base.Flags.BoolVar(optNoStamp, "t", false, "No timestamp")
+
+	optTSPipeWithCmd := base.Flags.Bool("prefix-pipe-command", false, "Prefix piped stdin when also running a command")
+	base.Flags.BoolVar(optTSPipeWithCmd, "p", false, "Prefix piped stdin when also running a command")
+
+	optStdinNoPipeWithCmd := base.Flags.Bool("stdin-without-pipe-and-command", false, "Read from stdin when it is not a pipe and a command is provided")
+	base.Flags.BoolVar(optStdinNoPipeWithCmd, "w", false, "Read from stdin when it is not a pipe and a command is provided")
 
 	err := base.Parse(args, opts)
 	if err == flag.ErrHelp {
@@ -59,8 +65,16 @@ func Cli(args []string, opts appkit.Options) error {
 		opts.Set("flag-verbose", "t")
 	}
 
+	if *optNoStamp {
+		opts.Set("no-timestamp", "t")
+	}
+
 	if *optTSPipeWithCmd {
 		opts.Set("timestamp-piped-stdin", "t")
+	}
+
+	if *optStdinNoPipeWithCmd {
+		opts.Set("stdin-with-command", "t")
 	}
 
 	return nil
@@ -118,9 +132,16 @@ func main() {
 	stdinWriter := NewPrefixedWriter("", os.Stdout)
 	stdinWriter.TimeStamp = timeStampFormat + ": "
 
-	if isPipe(os.Stdin) && !opts.IsSet("timestamp-piped-stdin") && len(cmdArgs) > 0 {
+	readStdin := true
+
+	if !isPipe(os.Stdin) {
+		readStdin = len(cmdArgs) == 0 || opts.IsSet("stdin-with-command")
+	} else {
 		fmt.Println("STDIN IS PIPE")
-		stdinWriter.TimeStamp = ": "
+		if len(cmdArgs) > 0 && !opts.IsSet("prefix-piped-stdin") {
+			stdinWriter.TimeStamp = ""
+		}
+		stdinWriter.Prefix = []byte(ansi.ColorCode("black+h"))
 	}
 
 	wg := sync.WaitGroup{}
@@ -128,12 +149,14 @@ func main() {
 	var stdinErr error
 	var cmdErr error
 
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		_, stdinErr = io.Copy(stdinWriter, os.Stdin)
-		fmt.Println("STDIN COPY COMPLETE")
-	}()
+	if readStdin {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, stdinErr = io.Copy(stdinWriter, os.Stdin)
+			fmt.Println("STDIN COPY COMPLETE")
+		}()
+	}
 
 	if len(cmdArgs) > 0 {
 		wg.Add(1)
