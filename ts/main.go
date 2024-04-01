@@ -22,16 +22,6 @@ var (
 	progVersion = "" + version
 )
 
-// Timestamp output
-
-func fault(err error, message string, arg ...string) {
-	if err != nil {
-		_, _ = fmt.Fprintf(os.Stderr, "Error: %s%s: %s\n",
-			message, strings.Join(arg, " "), err)
-		os.Exit(1)
-	}
-}
-
 func Cli(args []string, opts appkit.Options) error {
 	base := appkit.NewCommand(nil, "", "Timestamp stdin or command")
 
@@ -58,6 +48,7 @@ func Cli(args []string, opts appkit.Options) error {
 
 	if *optVersion {
 		fmt.Fprintln(os.Stdout, appkit.VersionString(opts))
+		opts.Set("help-printed", "t")
 		return nil
 	}
 	if *optVerbose {
@@ -123,6 +114,16 @@ func main() {
 	opts.Set("program-buildgoarch", buildGOARCH)
 	opts.Set("timestamp-format", time.DateTime)
 
+	stderrWriter := NewPrefixedWriter(ansi.ColorCode("red"), os.Stderr)
+
+	fault := func(err error, message string, arg ...string) {
+		if err != nil {
+			_, _ = fmt.Fprintf(stderrWriter, "Error: %s%s: %s\n",
+				message, strings.Join(arg, " "), err)
+			os.Exit(1)
+		}
+	}
+
 	err := Cli(os.Args[1:], opts)
 	fault(err, "Parsing command line failed")
 
@@ -135,11 +136,13 @@ func main() {
 	stdinWriter := NewPrefixedWriter("", os.Stdout)
 	stdinWriter.TimeStamp = timeStamp(opts)
 
+	stderrWriter.TimeStamp = timeStamp(opts)
+
 	readStdin := true
 
 	if !isPipe(os.Stdin) {
 		readStdin = len(cmdArgs) == 0 || opts.IsSet("stdin-with-command")
-	} else {
+	} else if len(cmdArgs) > 0 {
 		stdinWriter.Prefix = []byte(ansi.ColorCode("black+h"))
 	}
 
