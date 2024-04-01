@@ -43,11 +43,10 @@ func Cli(args []string, opts appkit.Options) error {
 	optNoStamp := base.Flags.Bool("no-stamp", false, "No timestamp")
 	base.Flags.BoolVar(optNoStamp, "t", false, "No timestamp")
 
-	optTSPipeWithCmd := base.Flags.Bool("prefix-pipe-command", false, "Prefix piped stdin when also running a command")
-	base.Flags.BoolVar(optTSPipeWithCmd, "p", false, "Prefix piped stdin when also running a command")
-
-	optStdinNoPipeWithCmd := base.Flags.Bool("stdin-without-pipe-and-command", false, "Read from stdin when it is not a pipe and a command is provided")
-	base.Flags.BoolVar(optStdinNoPipeWithCmd, "w", false, "Read from stdin when it is not a pipe and a command is provided")
+	optStdinNoPipeWithCmd := base.Flags.Bool("stdin-without-pipe-and-command", false,
+		"Read from stdin when it is not a pipe and a command is provided")
+	base.Flags.BoolVar(optStdinNoPipeWithCmd, "w", false,
+		"Read from stdin when it is not a pipe and a command is provided")
 
 	err := base.Parse(args, opts)
 	if err == flag.ErrHelp {
@@ -69,10 +68,6 @@ func Cli(args []string, opts appkit.Options) error {
 		opts.Set("no-timestamp", "t")
 	}
 
-	if *optTSPipeWithCmd {
-		opts.Set("timestamp-piped-stdin", "t")
-	}
-
 	if *optStdinNoPipeWithCmd {
 		opts.Set("stdin-with-command", "t")
 	}
@@ -89,13 +84,22 @@ func isPipe(f *os.File) bool {
 	return fi.Mode()&os.ModeNamedPipe != 0
 }
 
+func timeStamp(opts appkit.Options) string {
+	if opts.IsSet("no-timestamp") {
+		return ""
+	}
+
+	timeStampFormat := opts.Get("timestamp-format", "")
+
+	return timeStampFormat + ": "
+}
+
 func RunCommand(opts appkit.Options) (err error) {
 	args := appkit.SplitArguments(opts.Get("cmdline-args", ""))
-	timeStampFormat := opts.Get("timestamp-format", "")
 	pwo := NewPrefixedWriter("", os.Stdout)
-	pwo.TimeStamp = timeStampFormat + ": "
+	pwo.TimeStamp = timeStamp(opts)
 	pwe := NewPrefixedWriter(ansi.ColorCode("red"), os.Stderr)
-	pwe.TimeStamp = timeStampFormat + ": "
+	pwe.TimeStamp = timeStamp(opts)
 	cmd := exec.Command(args[0], args[1:]...)
 	cmd.Stdout = pwo
 	cmd.Stderr = pwe
@@ -128,19 +132,14 @@ func main() {
 
 	cmdArgs := appkit.SplitArguments(opts.Get("cmdline-args", ""))
 
-	timeStampFormat := opts.Get("timestamp-format", "")
 	stdinWriter := NewPrefixedWriter("", os.Stdout)
-	stdinWriter.TimeStamp = timeStampFormat + ": "
+	stdinWriter.TimeStamp = timeStamp(opts)
 
 	readStdin := true
 
 	if !isPipe(os.Stdin) {
 		readStdin = len(cmdArgs) == 0 || opts.IsSet("stdin-with-command")
 	} else {
-		fmt.Println("STDIN IS PIPE")
-		if len(cmdArgs) > 0 && !opts.IsSet("prefix-piped-stdin") {
-			stdinWriter.TimeStamp = ""
-		}
 		stdinWriter.Prefix = []byte(ansi.ColorCode("black+h"))
 	}
 
@@ -154,7 +153,6 @@ func main() {
 		go func() {
 			defer wg.Done()
 			_, stdinErr = io.Copy(stdinWriter, os.Stdin)
-			fmt.Println("STDIN COPY COMPLETE")
 		}()
 	}
 
@@ -163,7 +161,6 @@ func main() {
 		go func() {
 			defer wg.Done()
 			cmdErr = RunCommand(opts)
-			fmt.Println("COMMAND COMPLETE")
 		}()
 	}
 
@@ -173,13 +170,4 @@ func main() {
 	fault(cmdErr, "Could not run command")
 
 	os.Exit(0)
-
-	// wr := NewPrefixedWriter(ansi.ColorCode("yellow"), os.Stdout)
-
-	// wr.TimeStamp = time.DateTime + ": "
-
-	// fmt.Fprintln(wr, strings.Join(os.Args[1:], " "))
-
-	// _, err = io.Copy(wr, os.Stdin)
-	// fault(err, "Could not copy from stdin")
 }
