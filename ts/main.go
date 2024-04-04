@@ -33,6 +33,11 @@ func Cli(args []string, opts appkit.Options) error {
 	optNoStamp := base.Flags.Bool("no-stamp", false, "No timestamp")
 	base.Flags.BoolVar(optNoStamp, "t", false, "No timestamp")
 
+	optStamp := base.Flags.String("stamp", "datetimemilli", "Timestamp formats: datetime, datetimemilli")
+
+	// optMilli := base.Flags.Bool("milliseconds", false, "Set timestamp formats datetimemilli")
+	// base.Flags.BoolVar(optMilli, "m", false, "Set timestamp formats datetimemilli")
+
 	optStdinNoPipeWithCmd := base.Flags.Bool("stdin-without-pipe-and-command", false,
 		"Read from stdin when it is not a pipe and a command is provided")
 	base.Flags.BoolVar(optStdinNoPipeWithCmd, "w", false,
@@ -62,6 +67,17 @@ func Cli(args []string, opts appkit.Options) error {
 	if *optStdinNoPipeWithCmd {
 		opts.Set("stdin-with-command", "t")
 	}
+
+	switch *optStamp {
+	case "datetime":
+		opts.Set("timestamp-format", time.DateTime)
+	case "datetimemilli":
+		opts.Set("timestamp-format", time.DateTime+".000")
+	}
+
+	// if *optMilli {
+	// 	opts.Set("timestamp-format", time.DateTime+".000")
+	// }
 
 	return nil
 }
@@ -135,7 +151,6 @@ func main() {
 
 	stdinWriter := NewPrefixedWriter("", os.Stdout)
 	stdinWriter.TimeStamp = timeStamp(opts)
-
 	stderrWriter.TimeStamp = timeStamp(opts)
 
 	readStdin := true
