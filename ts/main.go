@@ -85,9 +85,10 @@ func timeStamp(opts appkit.Options) string {
 	return timeStampFormat + ": "
 }
 
-func RunCommand(opts appkit.Options) (err error) {
+func RunCommand(opts appkit.Options) (error) {
 	args := appkit.SplitArguments(opts.Get("cmdline-args", ""))
 	pwo := NewPrefixedWriter("", os.Stdout)
+	pwo.Eol = []byte("\n")
 	pwo.TimeStamp = timeStamp(opts)
 	pwe := NewPrefixedWriter(ansi.ColorCode("red"), os.Stderr)
 	pwe.TimeStamp = timeStamp(opts)
@@ -95,13 +96,12 @@ func RunCommand(opts appkit.Options) (err error) {
 	cmd.Stdout = pwo
 	cmd.Stderr = pwe
 
-	err = cmd.Run()
+	err := cmd.Run()
 	if err != nil {
-		fmt.Fprintf(pwe, "Command failed: %s\n", err)
-		return
+		return fmt.Errorf("%s: %v", strings.Join(args, " "), err)
 	}
 
-	return
+	return nil
 }
 
 func main() {
@@ -142,6 +142,7 @@ func main() {
 
 	if !isPipe(os.Stdin) {
 		readStdin = len(cmdArgs) == 0 || opts.IsSet("stdin-with-command")
+		stdinWriter.Eol = []byte("\n")
 	} else if len(cmdArgs) > 0 {
 		stdinWriter.Prefix = []byte(ansi.ColorCode("black+h"))
 	}
