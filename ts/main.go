@@ -35,9 +35,6 @@ func Cli(args []string, opts appkit.Options) error {
 
 	optStamp := base.Flags.String("stamp", "datetimemilli", "Timestamp formats: datetime, datetimemilli")
 
-	// optMilli := base.Flags.Bool("milliseconds", false, "Set timestamp formats datetimemilli")
-	// base.Flags.BoolVar(optMilli, "m", false, "Set timestamp formats datetimemilli")
-
 	optStdinNoPipeWithCmd := base.Flags.Bool("stdin-without-pipe-and-command", false,
 		"Read from stdin when it is not a pipe and a command is provided")
 	base.Flags.BoolVar(optStdinNoPipeWithCmd, "w", false,
@@ -49,6 +46,12 @@ func Cli(args []string, opts appkit.Options) error {
 		return nil
 	} else if err != nil {
 		return err
+	}
+
+	showHelp := func(format string, a ...any) {
+		fmt.Fprintf(os.Stdout, "Error: " + format + "\n", a...)
+		base.Flags.Usage()
+		opts.Set("help-printed", "t")
 	}
 
 	if *optVersion {
@@ -73,11 +76,9 @@ func Cli(args []string, opts appkit.Options) error {
 		opts.Set("timestamp-format", time.DateTime)
 	case "datetimemilli":
 		opts.Set("timestamp-format", time.DateTime+".000")
+	default:
+		showHelp("invalid timestamp-format: %s", *optStamp)
 	}
-
-	// if *optMilli {
-	// 	opts.Set("timestamp-format", time.DateTime+".000")
-	// }
 
 	return nil
 }
@@ -101,7 +102,7 @@ func timeStamp(opts appkit.Options) string {
 	return timeStampFormat + ": "
 }
 
-func RunCommand(opts appkit.Options) (error) {
+func RunCommand(opts appkit.Options) error {
 	args := appkit.SplitArguments(opts.Get("cmdline-args", ""))
 	pwo := NewPrefixedWriter("", os.Stdout)
 	pwo.Eol = []byte("\n")
