@@ -25,6 +25,7 @@ var (
 func Cli(args []string, opts appkit.Options) error {
 	base := appkit.NewCommand(nil, "", "Timestamp stdin or command")
 
+	base.Flags.SetOutput(stderr)
 	optVersion := base.Flags.Bool("version", false, "Display version")
 	base.Flags.BoolVar(optVersion, "v", false, "Display version")
 	optVerbose := base.Flags.Bool("verbose", false, "Print verbose output")
@@ -49,13 +50,13 @@ func Cli(args []string, opts appkit.Options) error {
 	}
 
 	showHelp := func(format string, a ...any) {
-		fmt.Fprintf(os.Stdout, "Error: " + format + "\n", a...)
+		fmt.Fprintf(stdout, "Error: "+format+"\n", a...)
 		base.Flags.Usage()
 		opts.Set("help-printed", "t")
 	}
 
 	if *optVersion {
-		fmt.Fprintln(os.Stdout, appkit.VersionString(opts))
+		fmt.Fprintln(stdout, appkit.VersionString(opts))
 		opts.Set("help-printed", "t")
 		return nil
 	}
@@ -77,7 +78,11 @@ func Cli(args []string, opts appkit.Options) error {
 	case "datetimemilli":
 		opts.Set("timestamp-format", time.DateTime+".000")
 	default:
-		showHelp("invalid timestamp-format: %s", *optStamp)
+		if strings.HasPrefix(*optStamp, "custom:") {
+			opts.Set("timestamp-format", strings.TrimPrefix(*optStamp, "custom:"))
+		} else {
+			showHelp("invalid timestamp-format: %s", *optStamp)
+		}
 	}
 
 	return nil
@@ -102,12 +107,12 @@ func timeStamp(opts appkit.Options) string {
 	return timeStampFormat + ": "
 }
 
-func RunCommand(opts appkit.Options) error {
+func RunCommand(stdout, stderr io.Writer, opts appkit.Options) error {
 	args := appkit.SplitArguments(opts.Get("cmdline-args", ""))
-	pwo := NewPrefixedWriter("", os.Stdout)
+	pwo := NewPrefixedWriter("", stdout)
 	pwo.Eol = []byte("\n")
 	pwo.TimeStamp = timeStamp(opts)
-	pwe := NewPrefixedWriter(ansi.ColorCode("red"), os.Stderr)
+	pwe := NewPrefixedWriter(ansi.ColorCode("red"), stderr)
 	pwe.TimeStamp = timeStamp(opts)
 	cmd := exec.Command(args[0], args[1:]...)
 	cmd.Stdout = pwo
@@ -116,6 +121,69 @@ func RunCommand(opts appkit.Options) error {
 	err := cmd.Run()
 	if err != nil {
 		return fmt.Errorf("%s: %v", strings.Join(args, " "), err)
+	}
+
+	return nil
+}
+
+func Main(args []string, opts appkit.Options) error {
+	err := Cli(args[1:], opts)
+	if err != nil {
+		return err
+	}
+
+	if opts.IsSet("help-printed") {
+		return nil
+	}
+
+	cmdArgs := appkit.SplitArguments(opts.Get("cmdline-args", ""))
+
+	stdoutWriter := NewPrefixedWriter("", stdout)
+	stdoutWriter.TimeStamp = timeStamp(opts)
+	stdoutWriter.Eol = []byte("\n")
+
+	stderrWriter := NewPrefixedWriter(ansi.ColorCode("red"), stderr)
+	stderrWriter.TimeStamp = timeStamp(opts)
+
+	readStdin := true
+
+	stdinFile, isStdinFile := stdin.(*os.File)
+
+	if isStdinFile || !(isStdinFile && isPipe(stdinFile)) {
+		readStdin = len(cmdArgs) == 0 || opts.IsSet("stdin-with-command")
+		stdoutWriter.Eol = []byte("\n")
+	} else if len(cmdArgs) > 0 {
+		stdoutWriter.Prefix = []byte(ansi.ColorCode("black+h"))
+	}
+
+	wg := sync.WaitGroup{}
+
+	var stdinErr error
+	var cmdErr error
+
+	if readStdin {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, stdinErr = io.Copy(stdoutWriter, stdin)
+		}()
+	}
+
+	if len(cmdArgs) > 0 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			cmdErr = RunCommand(stdout, stderr, opts)
+		}()
+	}
+
+	wg.Wait()
+
+	if stdinErr != nil {
+		return fmt.Errorf("could not copy from stdin: %v", stdinErr)
+	}
+	if cmdErr != nil {
+		return fmt.Errorf("could not run command: %v", cmdErr)
 	}
 
 	return nil
@@ -131,63 +199,16 @@ func main() {
 	opts.Set("program-buildgoarch", buildGOARCH)
 	opts.Set("timestamp-format", time.DateTime)
 
-	stderrWriter := NewPrefixedWriter(ansi.ColorCode("red"), os.Stderr)
-
 	fault := func(err error, message string, arg ...string) {
 		if err != nil {
-			_, _ = fmt.Fprintf(stderrWriter, "Error: %s%s: %s\n",
+			_, _ = fmt.Fprintf(os.Stderr, "Error: %s%s: %s\n",
 				message, strings.Join(arg, " "), err)
 			os.Exit(1)
 		}
 	}
 
-	err := Cli(os.Args[1:], opts)
-	fault(err, "Parsing command line failed")
-
-	if opts.IsSet("help-printed") {
-		os.Exit(0)
-	}
-
-	cmdArgs := appkit.SplitArguments(opts.Get("cmdline-args", ""))
-
-	stdinWriter := NewPrefixedWriter("", os.Stdout)
-	stdinWriter.TimeStamp = timeStamp(opts)
-	stderrWriter.TimeStamp = timeStamp(opts)
-
-	readStdin := true
-
-	if !isPipe(os.Stdin) {
-		readStdin = len(cmdArgs) == 0 || opts.IsSet("stdin-with-command")
-		stdinWriter.Eol = []byte("\n")
-	} else if len(cmdArgs) > 0 {
-		stdinWriter.Prefix = []byte(ansi.ColorCode("black+h"))
-	}
-
-	wg := sync.WaitGroup{}
-
-	var stdinErr error
-	var cmdErr error
-
-	if readStdin {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			_, stdinErr = io.Copy(stdinWriter, os.Stdin)
-		}()
-	}
-
-	if len(cmdArgs) > 0 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			cmdErr = RunCommand(opts)
-		}()
-	}
-
-	wg.Wait()
-
-	fault(stdinErr, "Could not copy from stdin")
-	fault(cmdErr, "Could not run command")
+	err := Main(os.Args, opts)
+	fault(err, "")
 
 	os.Exit(0)
 }
