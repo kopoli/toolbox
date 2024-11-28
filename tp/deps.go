@@ -6,7 +6,7 @@ import (
 )
 
 var (
-	stdin  io.Reader = os.Stdin
-	stdout io.Writer = os.Stdout
-	stderr io.Writer = os.Stderr
+	stdin  io.Reader      = os.Stdin
+	stdout io.WriteCloser = os.Stdout
+	stderr io.WriteCloser = os.Stderr
 )

@@ -8,6 +8,8 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync"
+	"unicode"
 
 	"github.com/kopoli/appkit"
 )
@@ -99,65 +101,73 @@ func CreateFileWriter(name string, doAppend bool) (io.WriteCloser, error) {
 
 type CommandWriter struct {
 	cmd    *exec.Cmd
-	w      io.Writer
+	w      io.WriteCloser
 	cancel func()
+	wg     sync.WaitGroup
 }
 
 func (c *CommandWriter) Write(p []byte) (int, error) {
-	// TODO if already exited
 	return c.w.Write(p)
 }
 
 func (c *CommandWriter) Close() error {
-	// TODO if already exited
-	c.cancel()
+	c.w.Close()
+	c.wg.Wait()
 	return c.cmd.Err
 }
 
-func CreateCommandWriter(args []string, ctx context.Context) (*CommandWriter, error) {
-	r, w := io.Pipe()
+func CreateCommandWriter(ctx context.Context, args []string) (*CommandWriter, error) {
 	ctx, cancel := context.WithCancel(ctx)
 
 	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
-	cmd.Stdin = r
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
 
-	err := cmd.Run()
+	w, err := cmd.StdinPipe()
 	if err != nil {
 		cancel()
 		return nil, err
 	}
 
-	return &CommandWriter{
+	err = cmd.Start()
+	// fmt.Println("STARTING COMMAND", args, err)
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	ret := &CommandWriter{
 		cmd,
 		w,
 		cancel,
-	}, nil
+		sync.WaitGroup{},
+	}
+
+	ret.wg.Add(1)
+	go func() {
+		_ = cmd.Wait()
+		ret.wg.Done()
+	}()
+	return ret, nil
 }
 
-// func RunCommand(stdin io.Reader, args []string) error {
-// 	cmd := exec.Command(args[0], args[1:]...)
-// 	cmd.Stdin = stdin
-// 	cmd.Stdout = stdout
-// 	cmd.Stderr = stderr
+func splitWsQuote(s string) []string {
+	quote := rune(0)
 
-// 	err := cmd.Run()
-// 	if err != nil {
-// 		return fmt.Errorf("%s: %v", strings.Join(args, " "), err)
-// 	}
-
-// 	// io.TeeReader()
-// 	// io.MultiWriter()
-
-// 	return nil
-// }
-
-// func PipeAll(stdin io.Reader, ) error {
-	
-// }
-
-// func parseCommandArgs()
+	return strings.FieldsFunc(s, func(r rune) bool {
+		switch {
+		case r == quote:
+			quote = rune(0)
+			return true
+		case quote != rune(0):
+			return false
+		case unicode.In(r, unicode.Quotation_Mark):
+			quote = r
+			return true
+		default:
+			return unicode.IsSpace(r)
+		}
+	})
+}
 
 func Main(args []string, opts appkit.Options) error {
 	err := Cli(args[1:], opts)
@@ -172,31 +182,78 @@ func Main(args []string, opts appkit.Options) error {
 	args = appkit.SplitArguments(opts.Get("cmdline-args", ""))
 
 	type out struct {
-		w io.WriteCloser
+		w      io.WriteCloser
 		failed bool
+		arg    string
 	}
 
-	outputs := make([]out, len(args))
-	writers := []io.Writer{stdout}
+	outputs := make([]out, len(args)+1)
 	cmdPrefix := opts.Get("command-prefix", ":")
 	doAppend := opts.IsSet("append")
 
+	ctx := context.Background()
+
 	for i := range args {
+		outputs[i].arg = args[i]
 		if strings.HasPrefix(args[i], cmdPrefix) {
-			// TODO
+			cmd := strings.TrimPrefix(args[i], cmdPrefix)
+			outputs[i].w, err = CreateCommandWriter(ctx, splitWsQuote(cmd))
 		} else {
 			outputs[i].w, err = CreateFileWriter(args[i], doAppend)
-			if err != nil {
-				fmt.Fprintf(stderr, "%s: %v", args[i], err)
-				outputs[i].failed = true
-				continue
-			}
 		}
-		writers = append(writers, outputs[i].w)
+		if err != nil {
+			fmt.Fprintf(stderr, "%s: %v", args[i], err)
+			outputs[i].failed = true
+			continue
+		}
 	}
 
-	mw := io.MultiWriter(writers...)
-	_, err = io.Copy(mw, stdin)
+	outputs[len(args)] = out{
+		stdout,
+		false,
+		"stdout",
+	}
+
+	buf := make([]byte, 1024)
+	for {
+		var nr, nw int
+		nr, err = stdin.Read(buf)
+		// fmt.Println("Read", nr, "error", err)
+		if err != nil {
+			if err == io.EOF {
+				err = nil
+			}
+			break
+		}
+		if nr <= 0 {
+			break
+		}
+		succeeded := false
+		for i := range outputs {
+			// fmt.Println("Writing to ", outputs[i].arg)
+			if !outputs[i].failed {
+				nw, err = outputs[i].w.Write(buf[0:nr])
+				if nr != nw && err == nil {
+					err = io.ErrShortWrite
+				}
+				if err != nil {
+					fmt.Fprintf(stderr, "%s: %v", args[i], err)
+					outputs[i].failed = true
+				} else {
+					succeeded = true
+				}
+			}
+		}
+		if !succeeded {
+			break
+		}
+	}
+
+	for i := range outputs {
+		err = outputs[i].w.Close()
+		// fmt.Println("Closing", outputs[i].arg, err)
+	}
+
 	return err
 }
 
