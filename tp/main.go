@@ -78,12 +78,6 @@ func Cli(args []string, opts appkit.Options) error {
 		opts.Set("append", "t")
 	}
 
-	// args = appkit.SplitArguments(opts.Get("cmdline-args", ""))
-	// if len(args) == 0 {
-	// 	showHelp("No arguments given")
-	// 	return nil
-	// }
-
 	return nil
 }
 
@@ -91,6 +85,8 @@ func CreateFileWriter(name string, doAppend bool) (io.WriteCloser, error) {
 	mode := os.O_CREATE | os.O_WRONLY
 	if doAppend {
 		mode |= os.O_APPEND
+	} else {
+		mode |= os.O_TRUNC
 	}
 	f, err := os.OpenFile(name, mode, 0644)
 	if err != nil {
@@ -212,6 +208,10 @@ func Main(args []string, opts appkit.Options) error {
 		stdout,
 		false,
 		"stdout",
+	}
+
+	if opts.IsSet("quiet") {
+		outputs[len(args)].failed = true
 	}
 
 	buf := make([]byte, 1024)

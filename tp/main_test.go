@@ -144,8 +144,12 @@ func Test_Main(t *testing.T) {
 			chk().Out(isFound("joops"))},
 		{"Run command", "here\n", []string{":go run inttest.go print this output"}, map[string]string{},
 			chk().Out(isFound("here\nprint this output\nhere"))},
-		{"Write file", "here\n", []string{"removethis.txt"}, map[string]string{},
-			chk().Out(isFound("here\n")).File("removethis.txt", is("here\n"))},
+		{"Write file", "first\n", []string{"removethis.txt"}, map[string]string{},
+			chk().Out(isFound("first\n")).File("removethis.txt", is("first\n"))},
+		{"Append", "second\n", []string{"-append", "removethis.txt"}, map[string]string{},
+			chk().Out(is("second\n")).File("removethis.txt", is("first\nsecond\n"))},
+		{"Quiet", "output\n", []string{"-quiet"}, map[string]string{},
+			chk().Out(is(""))},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
