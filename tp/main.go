@@ -20,6 +20,8 @@ var (
 	buildGOOS   = "Undefined"
 	buildGOARCH = "Undefined"
 	progVersion = "" + version
+
+	ErrAnyFailed = fmt.Errorf("failed write(s)")
 )
 
 // - Send input parallel to all
@@ -109,10 +111,18 @@ func (c *CommandWriter) Write(p []byte) (int, error) {
 func (c *CommandWriter) Close() error {
 	c.w.Close()
 	c.wg.Wait()
-	return c.cmd.Err
+
+	if c.cmd.ProcessState.ExitCode() != 0 {
+		return fmt.Errorf("exit status %d", c.cmd.ProcessState.ExitCode())
+	}
+	return nil
 }
 
 func CreateCommandWriter(ctx context.Context, args []string) (*CommandWriter, error) {
+	if len(args) < 1 {
+		return nil, fmt.Errorf("invalid command")
+	}
+
 	ctx, cancel := context.WithCancel(ctx)
 
 	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
@@ -126,7 +136,6 @@ func CreateCommandWriter(ctx context.Context, args []string) (*CommandWriter, er
 	}
 
 	err = cmd.Start()
-	// fmt.Println("STARTING COMMAND", args, err)
 	if err != nil {
 		cancel()
 		return nil, err
@@ -141,6 +150,7 @@ func CreateCommandWriter(ctx context.Context, args []string) (*CommandWriter, er
 	ret.wg.Add(1)
 	go func() {
 		_ = cmd.Wait()
+		cancel()
 		ret.wg.Done()
 	}()
 	return ret, nil
@@ -183,45 +193,42 @@ func Main(args []string, opts appkit.Options) error {
 		arg    string
 	}
 
-	outputs := make([]out, len(args)+1)
+	outputs := []out{}
 	cmdPrefix := opts.Get("command-prefix", ":")
 	doAppend := opts.IsSet("append")
 
 	ctx := context.Background()
 
 	for i := range args {
-		outputs[i].arg = args[i]
+		failed := false
+		var wc io.WriteCloser
 		if strings.HasPrefix(args[i], cmdPrefix) {
 			cmd := strings.TrimPrefix(args[i], cmdPrefix)
-			outputs[i].w, err = CreateCommandWriter(ctx, splitWsQuote(cmd))
+			wc, err = CreateCommandWriter(ctx, splitWsQuote(cmd))
 		} else {
-			outputs[i].w, err = CreateFileWriter(args[i], doAppend)
+			wc, err = CreateFileWriter(args[i], doAppend)
 		}
 		if err != nil {
-			fmt.Fprintf(stderr, "%s: %v", args[i], err)
-			outputs[i].failed = true
+			failed = true
+			fmt.Fprintf(stderr, "%s: %v\n", args[i], err)
 			continue
 		}
+
+		outputs = append(outputs, out{wc, failed, args[i]})
 	}
 
-	outputs[len(args)] = out{
-		stdout,
-		false,
-		"stdout",
-	}
-
-	if opts.IsSet("quiet") {
-		outputs[len(args)].failed = true
+	if !opts.IsSet("quiet") {
+		outputs = append(outputs, out{stdout, false, "stdout"})
 	}
 
 	buf := make([]byte, 1024)
+	anyFailed := false
 	for {
 		var nr, nw int
 		nr, err = stdin.Read(buf)
-		// fmt.Println("Read", nr, "error", err)
 		if err != nil {
-			if err == io.EOF {
-				err = nil
+			if err != io.EOF {
+				fmt.Fprintf(stderr, "stdin: %v\n", err)
 			}
 			break
 		}
@@ -230,15 +237,16 @@ func Main(args []string, opts appkit.Options) error {
 		}
 		succeeded := false
 		for i := range outputs {
-			// fmt.Println("Writing to ", outputs[i].arg)
 			if !outputs[i].failed {
 				nw, err = outputs[i].w.Write(buf[0:nr])
+				fmt.Println("Writing to", outputs[i].arg, "nr", nr, "nw", nw, err)
 				if nr != nw && err == nil {
 					err = io.ErrShortWrite
 				}
 				if err != nil {
-					fmt.Fprintf(stderr, "%s: %v", args[i], err)
+					fmt.Fprintf(stderr, "%s: %v\n", outputs[i].arg, err)
 					outputs[i].failed = true
+					anyFailed = true
 				} else {
 					succeeded = true
 				}
@@ -251,10 +259,17 @@ func Main(args []string, opts appkit.Options) error {
 
 	for i := range outputs {
 		err = outputs[i].w.Close()
-		// fmt.Println("Closing", outputs[i].arg, err)
+		if err != nil {
+			fmt.Fprintf(stderr, "%s: %v\n", outputs[i].arg, err)
+			anyFailed = true
+		}
 	}
 
-	return err
+	if anyFailed {
+		return ErrAnyFailed
+	}
+
+	return nil
 }
 
 func main() {
@@ -266,16 +281,18 @@ func main() {
 	opts.Set("program-buildgoos", buildGOOS)
 	opts.Set("program-buildgoarch", buildGOARCH)
 
-	fault := func(err error, message string, arg ...string) {
-		if err != nil {
-			_, _ = fmt.Fprintf(os.Stderr, "Error: %s%s: %s\n",
-				message, strings.Join(arg, " "), err)
-			os.Exit(1)
-		}
-	}
+	// fault := func(err error, message string, arg ...string) {
+	// 	if err != nil {
+	// 		_, _ = fmt.Fprintf(os.Stderr, "Error: %s%s: %s\n",
+	// 			message, strings.Join(arg, " "), err)
+	// 		os.Exit(1)
+	// 	}
+	// }
 
 	err := Main(os.Args, opts)
-	fault(err, "")
+	if err != nil {
+		os.Exit(1)
+	}
 
 	os.Exit(0)
 }

@@ -150,6 +150,10 @@ func Test_Main(t *testing.T) {
 			chk().Out(is("second\n")).File("removethis.txt", is("first\nsecond\n"))},
 		{"Quiet", "output\n", []string{"-quiet"}, map[string]string{},
 			chk().Out(is(""))},
+		{"Failing command", "joops\n", []string{"-quiet", ":go run inttest.go fail"}, map[string]string{},
+			chk().Out(isFound("exit status 1")).Err(isFound("failed write"))},
+		{"Command syntax error", "joops\n", []string{"-quiet", ":"}, map[string]string{},
+			chk().Out(is(":: invalid command\n"))},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
