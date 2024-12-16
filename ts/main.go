@@ -34,7 +34,7 @@ func Cli(args []string, opts appkit.Options) error {
 	optNoStamp := base.Flags.Bool("no-stamp", false, "No timestamp")
 	base.Flags.BoolVar(optNoStamp, "t", false, "No timestamp")
 
-	optStamp := base.Flags.String("stamp", "datetimemilli", "Timestamp formats: datetime, datetimemilli")
+	optStamp := base.Flags.String("stamp", "datetimemilli", "Timestamp formats: datetime, datetimemilli, \"custom:\"")
 
 	optStdinNoPipeWithCmd := base.Flags.Bool("stdin-without-pipe-and-command", false,
 		"Read from stdin when it is not a pipe and a command is provided")
