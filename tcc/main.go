@@ -20,7 +20,9 @@ var (
 )
 
 func Cli(args []string, opts appkit.Options) error {
-	base := appkit.NewCommand(nil, "", "Colorize stdin with regular expressions")
+	base := appkit.NewCommand(nil, "", `Colorize stdin with regular expressions
+
+The color names come from github.com/mgutz/ansi`)
 
 	base.Flags.SetOutput(stderr)
 	optVersion := base.Flags.Bool("version", false, "Display version")
@@ -28,8 +30,8 @@ func Cli(args []string, opts appkit.Options) error {
 	optVerbose := base.Flags.Bool("verbose", false, "Print verbose output")
 	base.Flags.BoolVar(optVerbose, "V", false, "Print verbose output")
 
-	optSeparator := base.Flags.String("color-separator", ":", "Separator for color name and regexp")
-	base.Flags.StringVar(optSeparator, "c", ":", "Separator for color name and regexp")
+	optSeparator := base.Flags.String("color-separator", "/", "Separator for color name and regexp")
+	base.Flags.StringVar(optSeparator, "c", "/", "Separator for color name and regexp")
 
 	err := base.Parse(args, opts)
 	if err == flag.ErrHelp {
@@ -95,7 +97,7 @@ func Main(args []string, opts appkit.Options) error {
 
 	args = appkit.SplitArguments(opts.Get("cmdline-args", ""))
 
-	c, err := parseRegexps(args, opts.Get("color-separator", ":"))
+	c, err := parseRegexps(args, opts.Get("color-separator", "/"))
 	if err != nil {
 		return err
 	}
