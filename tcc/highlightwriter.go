@@ -13,14 +13,10 @@ type Color struct {
 }
 
 type HighlightWriter struct {
-	// Prefix []byte    // Prefix to add to each line
-	// Eol    []byte    // Suffix to add each line
-
 	Colors  []Color
 	current *Color
 
-	Out io.Writer // Write everything to this writer.
-	// TimeStamp string        // Add timestamps to output
+	Out io.Writer     // Write everything to this writer.
 	buf *bytes.Buffer // buffer to house incomplete lines
 
 	mutex sync.Mutex
@@ -30,12 +26,9 @@ type HighlightWriter struct {
 // everything to out.
 func NewHighlightWriter(colors []Color, out io.Writer) *HighlightWriter {
 	return &HighlightWriter{
-		// Prefix: []byte(prefix),
-		// Eol:    []byte("" + ansi.Reset + "\n"),
 		Colors: colors,
 		Out:    out,
-		// TimeStamp: "Jan _2 15:04:05.000: ",
-		buf: &bytes.Buffer{},
+		buf:    &bytes.Buffer{},
 	}
 }
 
@@ -63,30 +56,9 @@ func (h *HighlightWriter) Write(buf []byte) (n int, err error) {
 
 	n = len(buf)
 
-	// stamp := ""
-	// if h.TimeStamp != "" {
-	// 	stamp = time.Now().Format(h.TimeStamp)
-	// }
-
-	// LOGIIKKA
-	// - Jos current!=nil, kun tänne tullaan, niin bufferissa jotain
-	// - Kun newline -> current = nil
-	// - jos current == nil, niin ajetaan matchaus
-
 	// If only one line to write without newline
 	lastLineIdx := bytes.LastIndexByte(buf, '\n')
 	if lastLineIdx < 0 {
-		// If there is nothing in the buffer
-		// if h.buf.Len() == 0 {
-		// h.buf.WriteString(stamp)
-		// h.buf.Write(h.Prefix)
-		// }
-
-		// h.current = h.isMatch(buf)
-		// if h.current != nil {
-		// 	h.buf.WriteString(h.current.Color)
-		// }
-
 		// Write only into the buffer
 		_, err = h.buf.Write(buf)
 		return n, err
@@ -102,41 +74,35 @@ func (h *HighlightWriter) Write(buf []byte) (n int, err error) {
 
 	buf2 := bytes.Buffer{}
 
-	// fmt.Printf("Lines on [%v] endsinnewline %v \n",lines, endsInNewline)
-	for i := range lines {
-		// If either not first line or first and nothing in buffer
-		// if i > 0 || (i == 0 && h.buf.Len() == 0) {
-			// h.buf.WriteString(stamp)
-			// h.buf.Write(h.Prefix)
-		// }
+	writeStart := func() {
+		if h.current != nil {
+			buf2.WriteString(h.current.Color)
+		}
+	}
+	writeStop := func() {
+		if h.current != nil {
+			buf2.Write([]byte("" + ColorCode("reset")))
+			h.current = nil
+		}
+	}
 
+	for i := range lines {
 		if i == 0 {
+			// Check if the whole line is a match
 			h.buf.Write(lines[i])
 			if h.current == nil {
 				h.current = h.isMatch(h.buf.Bytes())
 			}
-			if h.current != nil {
-				buf2.WriteString(h.current.Color)
-			}
-			h.buf.WriteTo(&buf2)
-			if h.current != nil {
-				buf2.Write([]byte("" + ColorCode("reset")))
-				h.current = nil
-			}
+			writeStart()
+			_, _ = h.buf.WriteTo(&buf2)
+			writeStop()
 			buf2.WriteByte('\n')
 			// If either not last line or last line when ends in a newline
 		} else if i < len(lines)-1 || (i == len(lines)-1 && endsInNewline) {
-			if h.current == nil {
-				h.current = h.isMatch(lines[i])
-			}
-			if h.current != nil {
-				buf2.WriteString(h.current.Color)
-			}
+			h.current = h.isMatch(lines[i])
+			writeStart()
 			buf2.Write(lines[i])
-			if h.current != nil {
-				buf2.Write([]byte("" + ColorCode("reset")))
-				h.current = nil
-			}
+			writeStop()
 			buf2.WriteByte('\n')
 		}
 	}

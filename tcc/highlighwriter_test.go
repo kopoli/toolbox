@@ -29,6 +29,7 @@ func Test_HighlightWriter(t *testing.T) {
 		{"One line no-match", "cde\n", "", "cde\n"},
 		{"One line no-newline", "abc", "", "abc"},
 		{"One line in-buffer", "abc\n", "pre", "ABCpreabcreset\n"},
+		{"One line match in-buffer", "def\n", "abc", "ABCabcdefreset\n"},
 		{"One line in-buffer no-newline", "abc", "pre", "preabc"},
 		{"Two lines", "abc\nf\n", "", "ABCabcreset\nf\n"},
 		{"Two lines in-buffer", "abc\nf\n", "pre", "ABCpreabcreset\nf\n"},

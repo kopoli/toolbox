@@ -3,6 +3,7 @@ package main
 import (
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"regexp"
 	"strings"
@@ -30,12 +31,6 @@ func Cli(args []string, opts appkit.Options) error {
 	optSeparator := base.Flags.String("color-separator", ":", "Separator for color name and regexp")
 	base.Flags.StringVar(optSeparator, "c", ":", "Separator for color name and regexp")
 
-	// optQuiet := base.Flags.Bool("quiet", false, "Prevent printing to stdout")
-	// base.Flags.BoolVar(optQuiet, "q", false, "Prevent printing to stdout")
-
-	// optAppend := base.Flags.Bool("append", false, "Append to files")
-	// base.Flags.BoolVar(optAppend, "a", false, "Append to files")
-
 	err := base.Parse(args, opts)
 	if err == flag.ErrHelp {
 		opts.Set("help-printed", "t")
@@ -60,14 +55,6 @@ func Cli(args []string, opts appkit.Options) error {
 	}
 
 	opts.Set("color-separator", *optSeparator)
-
-	// if *optQuiet {
-	// 	opts.Set("quiet", "t")
-	// }
-
-	// if *optAppend {
-	// 	opts.Set("append", "t")
-	// }
 
 	args = appkit.SplitArguments(opts.Get("cmdline-args", ""))
 	if len(args) == 0 {
@@ -109,80 +96,15 @@ func Main(args []string, opts appkit.Options) error {
 	args = appkit.SplitArguments(opts.Get("cmdline-args", ""))
 
 	c, err := parseRegexps(args, opts.Get("color-separator", ":"))
-	fmt.Println("Colors", c)
+	if err != nil {
+		return err
+	}
 
-	// type out struct {
-	// 	w      io.WriteCloser
-	// 	failed bool
-	// 	arg    string
-	// }
-
-	// outputs := make([]out, len(args)+1)
-	// cmdPrefix := opts.Get("command-prefix", ":")
-	// doAppend := opts.IsSet("append")
-
-	// ctx := context.Background()
-
-	// for i := range args {
-	// 	outputs[i].arg = args[i]
-	// 	if strings.HasPrefix(args[i], cmdPrefix) {
-	// 		cmd := strings.TrimPrefix(args[i], cmdPrefix)
-	// 		outputs[i].w, err = CreateCommandWriter(ctx, splitWsQuote(cmd))
-	// 	} else {
-	// 		outputs[i].w, err = CreateFileWriter(args[i], doAppend)
-	// 	}
-	// 	if err != nil {
-	// 		fmt.Fprintf(stderr, "%s: %v", args[i], err)
-	// 		outputs[i].failed = true
-	// 		continue
-	// 	}
-	// }
-
-	// outputs[len(args)] = out{
-	// 	stdout,
-	// 	false,
-	// 	"stdout",
-	// }
-
-	// buf := make([]byte, 1024)
-	// for {
-	// 	var nr, nw int
-	// 	nr, err = stdin.Read(buf)
-	// 	// fmt.Println("Read", nr, "error", err)
-	// 	if err != nil {
-	// 		if err == io.EOF {
-	// 			err = nil
-	// 		}
-	// 		break
-	// 	}
-	// 	if nr <= 0 {
-	// 		break
-	// 	}
-	// 	succeeded := false
-	// 	for i := range outputs {
-	// 		// fmt.Println("Writing to ", outputs[i].arg)
-	// 		if !outputs[i].failed {
-	// 			nw, err = outputs[i].w.Write(buf[0:nr])
-	// 			if nr != nw && err == nil {
-	// 				err = io.ErrShortWrite
-	// 			}
-	// 			if err != nil {
-	// 				fmt.Fprintf(stderr, "%s: %v", args[i], err)
-	// 				outputs[i].failed = true
-	// 			} else {
-	// 				succeeded = true
-	// 			}
-	// 		}
-	// 	}
-	// 	if !succeeded {
-	// 		break
-	// 	}
-	// }
-
-	// for i := range outputs {
-	// 	err = outputs[i].w.Close()
-	// 	// fmt.Println("Closing", outputs[i].arg, err)
-	// }
+	wr := NewHighlightWriter(c, stdout)
+	_, err = io.Copy(wr, stdin)
+	if err != nil {
+		return err
+	}
 
 	return err
 }
