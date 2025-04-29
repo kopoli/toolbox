@@ -20,9 +20,20 @@ var (
 )
 
 func Cli(args []string, opts appkit.Options) error {
-	base := appkit.NewCommand(nil, "", `Colorize stdin with regular expressions
+	prog := opts.Get("program-name", "tp")
+	colors := strings.Join(GetColors(), ", ")
+	helpstr := fmt.Sprintf(`Colorize lines from stdin with regular expressions
 
-The color names come from github.com/mgutz/ansi`)
+The color names come from github.com/mgutz/ansi
+
+Color syntax: <color>+[bBuish]:<color>+[h]
+Possible colors: %s, 1-256
+
+Examples:
+  Colorize lines:
+    echo hello | %s white+b:red+h/hello`, colors, prog)
+
+	base := appkit.NewCommand(nil, "", helpstr)
 
 	base.Flags.SetOutput(stderr)
 	optVersion := base.Flags.Bool("version", false, "Display version")
