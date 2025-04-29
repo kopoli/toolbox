@@ -30,7 +30,20 @@ var (
 // - Program syntax: :/usr/bin/cat arg [...]
 
 func Cli(args []string, opts appkit.Options) error {
-	base := appkit.NewCommand(nil, "", "Read stdin and write to stdout, files, commands")
+	prog := opts.Get("program-name", "tp")
+	helpstr := fmt.Sprintf(`Read stdin and write to stdout, files, commands
+
+Examples:
+  Write to a file:
+    echo hello | %s helloworld.txt
+
+  Write to file AND stdout:
+    echo hello | %s helloworld.txt -
+
+  Write to file, stdout AND a program
+    echo hello | %s helloworld.txt - ":tr l m"`, prog, prog, prog)
+
+	base := appkit.NewCommand(nil, "", helpstr)
 
 	base.Flags.SetOutput(stderr)
 	optVersion := base.Flags.Bool("version", false, "Display version")
