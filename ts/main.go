@@ -23,7 +23,23 @@ var (
 )
 
 func Cli(args []string, opts appkit.Options) error {
-	base := appkit.NewCommand(nil, "", "Timestamp stdin or command")
+	prog := opts.Get("program-name", "tp")
+	helpstr := fmt.Sprintf(`Timestamp stdin or command
+
+Examples:
+  Timestamp stdin:
+    echo hello | %s
+
+  Timestamp a command:
+    %s echo hello
+
+  Timestamp stdin AND a command
+    echo hello | %s -force-stdin echo world
+
+  Timestamp stdin interactively AND a command
+    %s -force-stdin echo world`, prog, prog, prog, prog)
+
+	base := appkit.NewCommand(nil, "", helpstr)
 
 	base.Flags.SetOutput(stderr)
 	optVersion := base.Flags.Bool("version", false, "Display version")
@@ -36,10 +52,10 @@ func Cli(args []string, opts appkit.Options) error {
 
 	optStamp := base.Flags.String("stamp", "datetimemilli", "Timestamp formats: datetime, datetimemilli, \"custom:\"")
 
-	optStdinNoPipeWithCmd := base.Flags.Bool("stdin-without-pipe-and-command", false,
-		"Read from stdin when it is not a pipe and a command is provided")
+	optStdinNoPipeWithCmd := base.Flags.Bool("force-stdin", false,
+		"Read from stdin when a command is provided")
 	base.Flags.BoolVar(optStdinNoPipeWithCmd, "w", false,
-		"Read from stdin when it is not a pipe and a command is provided")
+		"Read from stdin when a command is provided")
 
 	err := base.Parse(args, opts)
 	if err == flag.ErrHelp {
