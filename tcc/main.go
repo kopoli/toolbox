@@ -29,6 +29,8 @@ The color names come from github.com/mgutz/ansi
 Color syntax: <color>+[bBuish]:<color>+[h]
 Possible colors: %s, 1-256
 
+If color name is empty, palette color for that position will be used.
+
 Examples:
   Colorize lines:
     echo hello | %s white+b:red+h/hello`, colors, prog)
@@ -43,6 +45,12 @@ Examples:
 
 	optSeparator := base.Flags.String("color-separator", "/", "Separator for color name and regexp")
 	base.Flags.StringVar(optSeparator, "c", "/", "Separator for color name and regexp")
+
+	optPalette := base.Flags.String("palette", "default", "Select palette for pre-defined colors")
+	base.Flags.StringVar(optPalette, "p", "default", "Select palette for pre-defined colors")
+
+	optListPalettes := base.Flags.Bool("list-palettes", false, "List palettes")
+	base.Flags.BoolVar(optListPalettes, "l", false, "List palettes")
 
 	err := base.Parse(args, opts)
 	if err == flag.ErrHelp {
@@ -64,7 +72,14 @@ Examples:
 		return nil
 	}
 	if *optVerbose {
-		opts.Set("flag-verbose", "t")
+		opts.Set("verbose", "t")
+	}
+
+	opts.Set("palette", *optPalette)
+
+	if *optListPalettes {
+		opts.Set("list-palettes", "t")
+		return nil
 	}
 
 	opts.Set("color-separator", *optSeparator)
@@ -78,7 +93,7 @@ Examples:
 	return nil
 }
 
-func parseRegexps(args []string, separator string) ([]Color, error) {
+func parseRegexps(args []string, separator, palette string) ([]Color, error) {
 	ret := make([]Color, len(args))
 	for i := range args {
 		cre := strings.Split(args[i], separator)
@@ -87,7 +102,12 @@ func parseRegexps(args []string, separator string) ([]Color, error) {
 			return nil, fmt.Errorf("invalid color-regexp pair: %v", args[i])
 		}
 
-		ret[i].Color = ColorCode(cre[0])
+		if (cre[0] == "") {
+			p := GetPalette(palette)
+			ret[i].Color = ColorCode(p.Colors[i % len(p.Colors)])
+		} else {
+			ret[i].Color = ColorCode(cre[0])
+		}
 		ret[i].Regexp, err = regexp.Compile(cre[1])
 		if err != nil {
 			return nil, fmt.Errorf("invalid regular expression: %v", cre[1])
@@ -106,9 +126,18 @@ func Main(args []string, opts appkit.Options) error {
 		return nil
 	}
 
+	if opts.IsSet("list-palettes") {
+		verbose := opts.IsSet("verbose")
+		fmt.Fprintln(stdout,"Palettes:")
+		for k, v := range Palettes {
+			fmt.Fprintf(stdout, "%s: %s\n", k, v.Demo(verbose))
+		}
+		return nil
+	}
+
 	args = appkit.SplitArguments(opts.Get("cmdline-args", ""))
 
-	c, err := parseRegexps(args, opts.Get("color-separator", "/"))
+	c, err := parseRegexps(args, opts.Get("color-separator", "/"), opts.Get("palette", "default"))
 	if err != nil {
 		return err
 	}
@@ -133,7 +162,7 @@ func main() {
 
 	fault := func(err error, message string, arg ...string) {
 		if err != nil {
-			_, _ = fmt.Fprintf(os.Stderr, "Error: %s%s: %s\n",
+			_, _ = fmt.Fprintf(stderr, "Error: %s%s: %s\n",
 				message, strings.Join(arg, " "), err)
 			os.Exit(1)
 		}
