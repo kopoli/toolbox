@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/kopoli/appkit"
@@ -93,7 +94,17 @@ Examples:
 	return nil
 }
 
-func parseRegexps(args []string, separator, palette string) ([]Color, error) {
+var paletteExp = regexp.MustCompile("p([0-9]+)(\\+.+)?")
+
+func parsePaletteExpression(exp string, index int, palette *Palette) string {
+	if exp == "" {
+		return ColorCode(palette.Colors[index%len(palette.Colors)])
+	}
+
+	return ""
+}
+
+func parseRegexps(args []string, separator string, palette *Palette) ([]Color, error) {
 	ret := make([]Color, len(args))
 	for i := range args {
 		cre := strings.Split(args[i], separator)
@@ -102,12 +113,28 @@ func parseRegexps(args []string, separator, palette string) ([]Color, error) {
 			return nil, fmt.Errorf("invalid color-regexp pair: %v", args[i])
 		}
 
-		if (cre[0] == "") {
-			p := GetPalette(palette)
-			ret[i].Color = ColorCode(p.Colors[i % len(p.Colors)])
+		parts := paletteExp.FindAllStringSubmatch(cre[0], -1)
+
+		var color string
+		if cre[0] == "" {
+			color = palette.Colors[i%len(palette.Colors)]
+		} else if len(parts) > 0 {
+			subparts := parts[0]
+			pi, err := strconv.Atoi(subparts[1])
+			if err != nil {
+				return nil, fmt.Errorf("invalid palette position: %v", err)
+			}
+			color = palette.Colors[pi%len(palette.Colors)]
+
+			// Transplant the possible effect
+			if len(subparts) == 3 {
+				s := strings.Split(color, "+")
+				color = s[0] + subparts[2]
+			}
 		} else {
-			ret[i].Color = ColorCode(cre[0])
+			color = cre[0]
 		}
+		ret[i].Color = ColorCode(color)
 		ret[i].Regexp, err = regexp.Compile(cre[1])
 		if err != nil {
 			return nil, fmt.Errorf("invalid regular expression: %v", cre[1])
@@ -128,7 +155,7 @@ func Main(args []string, opts appkit.Options) error {
 
 	if opts.IsSet("list-palettes") {
 		verbose := opts.IsSet("verbose")
-		fmt.Fprintln(stdout,"Palettes:")
+		fmt.Fprintln(stdout, "Palettes:")
 		for k, v := range Palettes {
 			fmt.Fprintf(stdout, "%s: %s\n", k, v.Demo(verbose))
 		}
@@ -137,7 +164,10 @@ func Main(args []string, opts appkit.Options) error {
 
 	args = appkit.SplitArguments(opts.Get("cmdline-args", ""))
 
-	c, err := parseRegexps(args, opts.Get("color-separator", "/"), opts.Get("palette", "default"))
+	c, err := parseRegexps(args,
+		opts.Get("color-separator", "/"),
+		GetPalette(opts.Get("palette", "default")),
+	)
 	if err != nil {
 		return err
 	}

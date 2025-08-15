@@ -32,9 +32,13 @@ func GetPalette(name string) *Palette {
 }
 
 var (
-	DefaultPalette = Palette{[]string{"red", "green", "blue"}}
+	DefaultPalette = Palette{[]string{"red", "yellow", "green", "blue", "cyan"}}
 
 	Palettes = map[string]*Palette{
 		"default": &DefaultPalette,
+		"complex": &Palette{
+			[]string{"99+u", "black+i:green+i", "red+b", "blue+h", "yellow", "red+h", "yellow+h"},
+		},
 	}
 )
+
