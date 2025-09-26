@@ -252,7 +252,6 @@ func Main(args []string, opts appkit.Options) error {
 		for i := range outputs {
 			if !outputs[i].failed {
 				nw, err = outputs[i].w.Write(buf[0:nr])
-				fmt.Println("Writing to", outputs[i].arg, "nr", nr, "nw", nw, err)
 				if nr != nw && err == nil {
 					err = io.ErrShortWrite
 				}
