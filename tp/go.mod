@@ -1,4 +1,4 @@
-module github.com/kopoli/goprogs/tp
+module github.com/kopoli/toolbox/tp
 
 go 1.22.0
 
